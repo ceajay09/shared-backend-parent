@@ -1,10 +1,9 @@
 name: Publish Parent POM
 
 on:
-  push:
-    branches:
-      - main
-  workflow_dispatch:
+  release:
+    types:
+      - published
 
 permissions:
   contents: read
@@ -12,10 +11,33 @@ permissions:
 
 jobs:
   publish:
+    if: github.event.action == 'published' && !github.event.release.prerelease
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+
+      - name: Verify release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          git merge-base --is-ancestor HEAD origin/main
+          python3 - <<'PY'
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          namespace = "{http://maven.apache.org/POM/4.0.0}"
+          version = ET.parse("pom.xml").getroot().findtext(f"{namespace}version")
+          tag = os.environ["RELEASE_TAG"]
+          tag_version = tag[1:] if tag.startswith("v") else tag
+          if not version or tag_version != version:
+              sys.exit("Release tag must match the POM version (optionally prefixed with v).")
+          PY
 
       - name: Set up Java
         uses: actions/setup-java@v4
